@@ -11995,25 +11995,81 @@ async function ouvrirDashboardOrganisateurDepuisProfil(){
 
   async function telechargerArbrePNG(){
 
-  const arbre = document.getElementById("wcBoard");
+    const arbre = document.getElementById("wcBoard");
 
-  if(!arbre){
-    message.textContent = "Arbre introuvable";
-    return;
+    if(!arbre){
+      alert("Arbre du tournoi introuvable.");
+      return;
+    }
+
+    if(typeof html2canvas !== "function"){
+      alert("Le module de téléchargement PNG est indisponible.");
+      return;
+    }
+
+    try{
+
+      const largeur = Math.max(
+        arbre.scrollWidth,
+        arbre.offsetWidth,
+        2050
+      );
+
+      const hauteur = Math.max(
+        arbre.scrollHeight,
+        arbre.offsetHeight,
+        1850
+      );
+
+      // Qualité 8K : environ 8200 pixels de largeur.
+      // Limiter la résolution si le navigateur
+      // ne peut pas créer un canvas aussi grand.
+      const limitePixels = 60000000;
+
+      const echelle = Math.min(
+        4,
+        Math.sqrt(limitePixels / (largeur * hauteur))
+      );
+
+      const canvas = await html2canvas(arbre, {
+        backgroundColor: "#020617",
+        scale: echelle,
+        useCORS: true,
+        width: largeur,
+        height: hauteur,
+        windowWidth: Math.max(window.innerWidth, largeur),
+        scrollX: 0,
+        scrollY: 0,
+
+        onclone: (documentClone) => {
+          const arbreClone = documentClone.getElementById("wcBoard");
+
+          if(arbreClone){
+            arbreClone.style.transform = "none";
+            arbreClone.style.transformOrigin = "top left";
+            arbreClone.style.width = largeur + "px";
+            arbreClone.style.height = hauteur + "px";
+            arbreClone.style.overflow = "visible";
+          }
+        }
+      });
+
+      const lien = document.createElement("a");
+      lien.download = "arbre-tournoi-sunugame-haute-qualite.png";
+      lien.href = canvas.toDataURL("image/png");
+
+      document.body.appendChild(lien);
+      lien.click();
+      lien.remove();
+
+    }catch(erreur){
+
+      console.error("Erreur export arbre PNG :", erreur);
+      alert("Impossible de télécharger l'arbre en haute qualité.");
+
+    }
+
   }
-
-  const canvas = await html2canvas(arbre,{
-    backgroundColor:"#020617",
-    scale:2,
-    useCORS:true
-  });
-
-  const lien = document.createElement("a");
-  lien.download = "arbre-tournoi-snugame.png";
-  lien.href = canvas.toDataURL("image/png");
-  lien.click();
-
-}
 async function afficherArbreTournoi(){
 
   // Ne pas ouvrir automatiquement le bloc ici.
