@@ -10737,6 +10737,9 @@ onclick="ouvrirCompetitionBloc('blocChampion'); voirChampion()">
 <button class="secondary" onclick="telechargerArbrePNG()">
   Télécharger l’arbre 
 </button>
+<button class="secondary" onclick="telechargerVideoArbre()">
+  🎬 Télécharger la vidéo animée de l'arbre
+</button>
 
       <div id="arbreTournoiResult"></div>
     </div>
@@ -12070,6 +12073,318 @@ async function ouvrirDashboardOrganisateurDepuisProfil(){
     }
 
   }
+async function telechargerVideoArbre(){
+
+  const arbre = document.getElementById("wcBoard");
+
+  if(!arbre){
+    alert("Arbre du tournoi introuvable.");
+    return;
+  }
+
+  if(typeof html2canvas !== "function"){
+    alert("Le module de capture est indisponible.");
+    return;
+  }
+
+  if(typeof MediaRecorder === "undefined"){
+    alert("Votre navigateur ne prend pas en charge l'enregistrement vidéo.");
+    return;
+  }
+
+  if(!HTMLCanvasElement.prototype.captureStream){
+    alert("L'enregistrement vidéo n'est pas disponible sur cet appareil.");
+    return;
+  }
+
+  const bouton = document.querySelector(
+    'button[onclick="telechargerVideoArbre()"]'
+  );
+
+  const texteBouton = bouton ? bouton.textContent : "";
+
+  let flux = null;
+
+  try{
+
+    if(bouton){
+      bouton.disabled = true;
+      bouton.textContent = "🎬 Préparation de la vidéo...";
+    }
+
+    const largeurArbre = Math.max(arbre.scrollWidth, 2050);
+    const hauteurArbre = Math.max(arbre.scrollHeight, 1850);
+
+    const imageArbre = await html2canvas(arbre,{
+      backgroundColor:"#020617",
+      scale:2,
+      useCORS:true,
+      width:largeurArbre,
+      height:hauteurArbre,
+      windowWidth:Math.max(window.innerWidth, largeurArbre),
+
+      onclone:(doc)=>{
+        const clone = doc.getElementById("wcBoard");
+
+        if(clone){
+          clone.style.transform = "none";
+          clone.style.width = largeurArbre + "px";
+          clone.style.height = hauteurArbre + "px";
+          clone.style.overflow = "visible";
+        }
+      }
+    });
+
+    const formats = [
+      "video/webm;codecs=vp9",
+      "video/webm;codecs=vp8",
+      "video/webm"
+    ];
+
+    const format = formats.find(
+      f => MediaRecorder.isTypeSupported(f)
+    );
+
+    if(!format){
+      throw new Error("Aucun format vidéo compatible.");
+    }
+
+    const resolutions = [
+      [7680,4320],
+      [3840,2160],
+      [1920,1080]
+    ];
+
+    let canvas = null;
+    let ctx = null;
+    let recorder = null;
+
+    for(const [w,h] of resolutions){
+
+      try{
+
+        const test = document.createElement("canvas");
+        test.width = w;
+        test.height = h;
+
+        const contexte = test.getContext("2d");
+
+        if(!contexte){
+          continue;
+        }
+
+        const testFlux = test.captureStream(30);
+
+        const testRecorder = new MediaRecorder(testFlux,{
+          mimeType:format,
+          videoBitsPerSecond:w >= 7680 ? 80000000 :
+                             w >= 3840 ? 30000000 :
+                             12000000
+        });
+
+        testFlux.getTracks().forEach(t => t.stop());
+
+        canvas = test;
+        ctx = contexte;
+        recorder = testRecorder;
+
+        break;
+
+      }catch(e){
+        console.warn("Résolution indisponible :",w,h,e);
+      }
+    }
+
+    if(!canvas || !ctx || !recorder){
+      throw new Error("Impossible de préparer la vidéo.");
+    }
+
+    const duree = 30000;
+    const fps = 30;
+
+    const morceaux = [];
+
+    recorder.ondataavailable = e=>{
+      if(e.data && e.data.size){
+        morceaux.push(e.data);
+      }
+    };
+
+    const finEnregistrement = new Promise((resolve,reject)=>{
+
+      recorder.onstop = resolve;
+      recorder.onerror = e=>reject(e.error || e);
+
+    });
+
+    flux = canvas.captureStream(30);
+
+    recorder = new MediaRecorder(flux,{
+      mimeType:format,
+      videoBitsPerSecond:
+        canvas.width >= 7680 ? 80000000 :
+        canvas.width >= 3840 ? 30000000 :
+        12000000
+    });
+
+    recorder.ondataavailable = e=>{
+      if(e.data && e.data.size){
+        morceaux.push(e.data);
+      }
+    };
+
+    const finVideo = new Promise((resolve,reject)=>{
+      recorder.onstop = resolve;
+      recorder.onerror = e=>reject(e.error || e);
+    });
+
+    const sourceW = imageArbre.width;
+    const sourceH = imageArbre.height;
+
+    const points = [0.08,0.28,0.48,0.68,0.88];
+
+    function interpolation(a,b,t){
+      const doux = t*t*(3-2*t);
+      return a+(b-a)*doux;
+    }
+
+    function dessiner(progress){
+
+      const progression = Math.min(1,Math.max(0,progress));
+
+      const position = progression*(points.length-1);
+      const index = Math.min(points.length-2,Math.floor(position));
+      const local = position-index;
+
+      const centreX = interpolation(
+        points[index],
+        points[index+1],
+        local
+      )*sourceW;
+
+      const zoom = 0.39;
+
+      const largeurVue = sourceW*zoom;
+
+      const hauteurVue = largeurVue*canvas.height/canvas.width;
+
+      const sx = Math.max(
+        0,
+        Math.min(sourceW-largeurVue,centreX-largeurVue/2)
+      );
+
+      const sy = Math.max(
+        0,
+        (sourceH-hauteurVue)/2
+      );
+
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      ctx.drawImage(
+        imageArbre,
+        sx,sy,
+        largeurVue,
+        Math.min(hauteurVue,sourceH),
+        0,0,
+        canvas.width,
+        canvas.height
+      );
+
+    }
+
+    dessiner(0);
+    recorder.start(1000);
+
+    const debut = performance.now();
+
+    await new Promise((resolve,reject)=>{
+
+      let derniereImage = -1;
+
+      function animer(maintenant){
+
+        if(recorder.state === "inactive"){
+          reject(new Error("Enregistrement interrompu."));
+          return;
+        }
+
+        const ecoule = Math.min(duree,maintenant-debut);
+
+        const image = Math.floor(ecoule/(1000/fps));
+
+        if(image !== derniereImage){
+          derniereImage = image;
+          dessiner(ecoule/duree);
+        }
+
+        if(bouton){
+          bouton.textContent =
+            "🎬 Enregistrement : " +
+            Math.round(ecoule/duree*100) + "%";
+        }
+
+        if(ecoule >= duree){
+          recorder.stop();
+          resolve();
+          return;
+        }
+
+        requestAnimationFrame(animer);
+      }
+
+      requestAnimationFrame(animer);
+
+    });
+
+    await finVideo;
+
+    const video = new Blob(morceaux,{type:format});
+
+    if(!video.size){
+      throw new Error("La vidéo générée est vide.");
+    }
+
+    const url = URL.createObjectURL(video);
+
+    const lien = document.createElement("a");
+    lien.href = url;
+    lien.download = "arbre-sunugame-animation.webm";
+
+    document.body.appendChild(lien);
+    lien.click();
+    lien.remove();
+
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+
+    alert("Vidéo de l'arbre téléchargée !");
+
+  }catch(erreur){
+
+    console.error("Erreur vidéo arbre :",erreur);
+
+    alert(
+      "Impossible de générer la vidéo : " +
+      erreur.message
+    );
+
+  }finally{
+
+    if(flux){
+      flux.getTracks().forEach(t=>t.stop());
+    }
+
+    if(bouton){
+      bouton.disabled = false;
+      bouton.textContent = texteBouton;
+    }
+
+  }
+
+}
 async function afficherArbreTournoi(){
 
   // Ne pas ouvrir automatiquement le bloc ici.
