@@ -12073,7 +12073,16 @@ async function ouvrirDashboardOrganisateurDepuisProfil(){
     }
 
   }
-async function telechargerVideoArbre(){
+async function telechargerVideoArbre(qualite = 'fullhd'){
+  if(qualite === 'fullhd'){
+    const choix = prompt("SUNUGAME - QUALITE VIDEO\n\n1 : Full HD (1080 x 1920) - recommande TikTok\n2 : 8K experimental (4320 x 7680)\n\nEntrez 1 ou 2 :", "1");
+    if(choix === null) return;
+    if(choix !== "1" && choix !== "2"){
+      alert("Choix invalide. Entrez 1 ou 2.");
+      return;
+    }
+    qualite = choix === "2" ? "8k" : "fullhd";
+  }
 
   const arbre = document.getElementById("wcBoard");
 
@@ -12118,9 +12127,9 @@ async function telechargerVideoArbre(){
     // Reduire la consommation de memoire sur telephone.
     const captureMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
-    const imageArbre = await html2canvas(arbre,{
+    const capturerArbre = (echelle) => html2canvas(arbre,{
       backgroundColor:"#020617",
-      scale:captureMobile ? 1 : 2,
+      scale:echelle,
       useCORS:true,
       width:largeurArbre,
       height:hauteurArbre,
@@ -12137,6 +12146,8 @@ async function telechargerVideoArbre(){
         }
       }
     });
+      const imageArbre = await capturerArbre(captureMobile ? 1.5 : 2).catch(async erreur => { if(!captureMobile) throw erreur; return capturerArbre(1); });
+
 
     // Choisir un format réellement pris en charge.
     const estApple = /iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -12164,195 +12175,201 @@ async function telechargerVideoArbre(){
     );
 
     // Format vertical 9:16 pour les videos SunuGame.
-    const resolutions = [
-        [1080,1920],
-        [720,1280]
-      ];
+    if(qualite === '8k' && estMobile){ alert('Le 8K est reserve aux ordinateurs puissants. Selectionnez Full HD sur telephone.'); return; }
+      const resolutions = qualite === '8k' ? [[4320,7680],[2160,3840],[1080,1920]] : [[1080,1920],[720,1280]];
 
     let canvas = null;
     let ctx = null;
     let recorder = null;
 
-    for(const [w,h] of resolutions){
-
-      try{
-
-        const test = document.createElement("canvas");
-        test.width = w;
-        test.height = h;
-
-        const contexte = test.getContext("2d");
-
-        if(!contexte){
-          continue;
-        }
-
-        const testFlux = test.captureStream(30);
-
-        const testRecorder = new MediaRecorder(testFlux,{
-          mimeType:format,
-          videoBitsPerSecond:w >= 7680 ? 80000000 :
-                             w >= 3840 ? 30000000 :
-                             12000000
-        });
-
-        testFlux.getTracks().forEach(t => t.stop());
-
-        canvas = test;
-        ctx = contexte;
-        recorder = testRecorder;
-
-        break;
-
-      }catch(e){
-        console.warn("Résolution indisponible :",w,h,e);
-      }
-    }
-
-    if(!canvas || !ctx || !recorder){
-      throw new Error("Impossible de préparer la vidéo.");
-    }
 
     const duree = 30000;
     const fps = 30;
 
-    const morceaux = [];
-
-    flux = canvas.captureStream(30);
-
-    recorder = new MediaRecorder(flux,{
-      mimeType:format,
-      videoBitsPerSecond:
-        canvas.width >= 7680 ? 80000000 :
-        canvas.width >= 3840 ? 30000000 :
-        12000000
-    });
-
-    recorder.ondataavailable = e=>{
-      if(e.data && e.data.size){
-        morceaux.push(e.data);
-      }
-    };
-
-    const finVideo = new Promise((resolve,reject)=>{
-      recorder.onstop = resolve;
-      recorder.onerror = e=>reject(e.error || e);
-    });
-
     const sourceW = imageArbre.width;
     const sourceH = imageArbre.height;
+    const echelleX = sourceW / largeurArbre;
 
-    // Camera SunuGame : glissement horizontal continu.
-    // Cadrage de toute la hauteur de l'arbre.
-    const ratio = canvas.width / canvas.height;
+    let video = null;
 
-    // Conserver toute la hauteur sans depasser les dimensions.
-    const echelleCapture = sourceW / largeurArbre;
+    for(const [w,h] of resolutions){
 
-    // Format vertical : afficher tous les matchs des 16es.
-    const hauteurVue = sourceH;
+      let fluxEssai = null;
+      let recorderEssai = null;
 
-    // Largeur adaptee au format 9:16.
-    const largeurVue = hauteurVue * ratio;
-
-    function dessiner(progress){
-
-      // Mouvement fluide de gauche vers la droite.
-      const t = Math.max(0, Math.min(1, progress));
-
-      // Glissement horizontal continu, des 16es au champion.
-      // La camera commence sur les 16es et termine sur le champion.
-      const echelleX = sourceW / largeurArbre;
-
-      const centreDepart = 195 * echelleX;
-        const centreArrivee = 2195 * echelleX;
-
-      // 8 secondes sur les 16es, puis glissement doux vers le champion.
-      const progressionCamera = t * t * (3 - 2 * t);
-        const centreX = centreDepart +
-        (centreArrivee - centreDepart) * progressionCamera;
-
-      const sx = Math.max(
-        0,
-        Math.min(
-          sourceW - largeurVue,
-          centreX - largeurVue / 2
-        )
-      );
-
-      const sy = Math.max(
-        0,
-        (sourceH - hauteurVue) / 2
-      );
-
-      ctx.fillStyle = "#020617";
-      ctx.fillRect(
-        0, 0,
-        canvas.width,
-        canvas.height
-      );
-
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-
-      ctx.drawImage(
-        imageArbre,
-        sx, sy,
-        largeurVue, hauteurVue,
-        0, 0,
-        canvas.width, canvas.height
-      );
-    }
-    dessiner(0);
-    recorder.start(1000);
-
-    const debut = performance.now();
-
-    await new Promise((resolve,reject)=>{
-
-      let derniereImage = -1;
-
-      function animer(maintenant){
-
-        if(recorder.state === "inactive"){
-          reject(new Error("Enregistrement interrompu."));
-          return;
-        }
-
-        const ecoule = Math.min(duree,maintenant-debut);
-
-        const image = Math.floor(ecoule/(1000/fps));
-
-        if(image !== derniereImage){
-          derniereImage = image;
-          dessiner(ecoule/duree);
-        }
+      try{
 
         if(bouton){
           bouton.textContent =
-            "🎬 Enregistrement : " +
-            Math.round(ecoule/duree*100) + "%";
+            "🎬 Préparation " + w + " × " + h + "...";
         }
 
-        if(ecoule >= duree){
-          recorder.stop();
-          resolve();
-          return;
+        const canvasEssai = document.createElement("canvas");
+        canvasEssai.width = w;
+        canvasEssai.height = h;
+
+        const ctxEssai = canvasEssai.getContext("2d");
+
+        if(!ctxEssai){
+          throw new Error("Canvas indisponible.");
         }
 
-        requestAnimationFrame(animer);
+        const ratio = w / h;
+        const hauteurVue = sourceH;
+        const largeurVue = hauteurVue * ratio;
+
+        function dessiner(progress){
+
+          const t = Math.max(0, Math.min(1, progress));
+
+          const progressionCamera = t * t * (3 - 2 * t);
+
+          const centreDepart = 195 * echelleX;
+          const centreArrivee = 2195 * echelleX;
+
+          const centreX = centreDepart +
+            (centreArrivee - centreDepart) * progressionCamera;
+
+          const sx = Math.max(
+            0,
+            Math.min(
+              Math.max(0, sourceW - largeurVue),
+              centreX - largeurVue / 2
+            )
+          );
+
+          ctxEssai.fillStyle = "#020617";
+          ctxEssai.fillRect(0,0,w,h);
+
+          ctxEssai.imageSmoothingEnabled = true;
+          ctxEssai.imageSmoothingQuality = "high";
+
+          ctxEssai.drawImage(
+            imageArbre,
+            sx,0,
+            Math.min(largeurVue,sourceW),hauteurVue,
+            0,0,w,h
+          );
+        }
+
+        dessiner(0);
+
+        fluxEssai = canvasEssai.captureStream(fps);
+
+        recorderEssai = new MediaRecorder(fluxEssai,{
+          mimeType:format,
+          videoBitsPerSecond:
+            w >= 3840 ? 30000000 :
+            w >= 2160 ? 20000000 :
+            12000000
+        });
+
+        const morceauxEssai = [];
+
+        recorderEssai.ondataavailable = e=>{
+          if(e.data && e.data.size){
+            morceauxEssai.push(e.data);
+          }
+        };
+
+        const finEssai = new Promise((resolve,reject)=>{
+
+          recorderEssai.onstop = resolve;
+
+          recorderEssai.onerror = e=>{
+            reject(e.error || new Error("Erreur MediaRecorder."));
+          };
+
+        });
+
+        recorderEssai.start(1000);
+
+        const debut = performance.now();
+
+        await new Promise((resolve,reject)=>{
+
+          let termine = false;
+
+          function animer(maintenant){
+
+            if(termine) return;
+
+            if(recorderEssai.state === "inactive"){
+              termine = true;
+              reject(new Error("Enregistrement interrompu."));
+              return;
+            }
+
+            const ecoule = Math.min(
+              duree,
+              maintenant - debut
+            );
+
+            dessiner(ecoule / duree);
+
+            if(bouton){
+              bouton.textContent =
+                "🎬 " + w + " × " + h + " : " +
+                Math.round(ecoule / duree * 100) + "%";
+            }
+
+            if(ecoule >= duree){
+              termine = true;
+              recorderEssai.stop();
+              resolve();
+              return;
+            }
+
+            requestAnimationFrame(animer);
+          }
+
+          requestAnimationFrame(animer);
+
+        });
+
+        await finEssai;
+
+        const candidat = new Blob(morceauxEssai,{
+          type:recorderEssai.mimeType || format
+        });
+
+        if(!candidat.size){
+          throw new Error("Vidéo vide.");
+        }
+
+        video = candidat;
+        recorder = recorderEssai;
+
+        console.log("Vidéo SunuGame réussie :",w,h);
+
+        break;
+
+      }catch(erreur){
+
+        console.warn(
+          "Échec de la résolution",
+          w,h,erreur
+        );
+
+        if(bouton){
+          bouton.textContent =
+            "⚠️ Résolution indisponible, nouvel essai...";
+        }
+
+      }finally{
+
+        if(fluxEssai){
+          fluxEssai.getTracks().forEach(t=>t.stop());
+        }
+
       }
 
-      requestAnimationFrame(animer);
+    }
 
-    });
-
-    await finVideo;
-
-    const video = new Blob(morceaux,{type:format});
-
-    if(!video.size){
-      throw new Error("La vidéo générée est vide.");
+    if(!video){
+      throw new Error(
+        "Toutes les résolutions ont échoué."
+      );
     }
 
     const url = URL.createObjectURL(video);
