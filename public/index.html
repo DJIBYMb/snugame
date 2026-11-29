@@ -2604,7 +2604,7 @@ button:active{
 
 .wc-board{
   position:relative;
-  width:2050px;
+  width:2450px;
   min-height:1850px;
   background:#020617;
 }
@@ -12112,12 +12112,15 @@ async function telechargerVideoArbre(){
       bouton.textContent = "🎬 Préparation de la vidéo...";
     }
 
-    const largeurArbre = Math.max(arbre.scrollWidth, 2050);
+    const largeurArbre = Math.max(arbre.scrollWidth, 2450);
     const hauteurArbre = Math.max(arbre.scrollHeight, 1850);
+
+    // Reduire la consommation de memoire sur telephone.
+    const captureMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
     const imageArbre = await html2canvas(arbre,{
       backgroundColor:"#020617",
-      scale:2,
+      scale:captureMobile ? 1 : 2,
       useCORS:true,
       width:largeurArbre,
       height:hauteurArbre,
@@ -12166,16 +12169,17 @@ async function telechargerVideoArbre(){
       navigator.userAgent
     );
 
+    // Format vertical 9:16 pour les videos SunuGame.
     const resolutions = estMobile
       ? [
-          [1920,1080],
-          [1280,720]
+          [1080,1920],
+          [720,1280]
         ]
       : [
-          [7680,4320],
-          [3840,2160],
-          [1920,1080],
-          [1280,720]
+          [4320,7680],
+          [2160,3840],
+          [1080,1920],
+          [720,1280]
         ];
 
     let canvas = null;
@@ -12222,7 +12226,7 @@ async function telechargerVideoArbre(){
       throw new Error("Impossible de préparer la vidéo.");
     }
 
-    const duree = 30000;
+    const duree = 90000;
     const fps = 30;
 
     const morceaux = [];
@@ -12264,43 +12268,77 @@ async function telechargerVideoArbre(){
     const sourceW = imageArbre.width;
     const sourceH = imageArbre.height;
 
-    // Vue verticale complète et déplacement horizontal continu.
-    const marge = 1.04;
+    // Camera SunuGame : glissement horizontal continu.
+    // Cadrage de toute la hauteur de l'arbre.
+    const ratio = canvas.width / canvas.height;
 
-    const hauteurVue = sourceH * marge;
-    const largeurVue = hauteurVue * canvas.width / canvas.height;
+    // Conserver toute la hauteur sans depasser les dimensions.
+    const echelleCapture = sourceW / largeurArbre;
+
+    // Format vertical : afficher tous les matchs des 16es.
+    const hauteurVue = sourceH;
+
+    // Largeur adaptee au format 9:16.
+    const largeurVue = hauteurVue * ratio;
 
     function dessiner(progress){
 
-      const progression = Math.min(1,Math.max(0,progress));
+      // Mouvement fluide de gauche vers la droite.
+      const t = Math.max(0, Math.min(1, progress));
 
-      // Mouvement linéaire : aucune pause entre les tours.
-      const centreDepart = largeurVue / 2;
-      const centreArrivee = sourceW - largeurVue / 2;
+      // Glissement horizontal continu, des 16es au champion.
+      // La camera commence sur les 16es et termine sur le champion.
+      const echelleX = sourceW / largeurArbre;
+
+      const centreDepart = 195 * echelleX;
+        const centreArrivee = 2195 * echelleX;
+
+      // 8 secondes sur les 16es, puis glissement doux vers le champion.
+      const tempsVideo = t * 90;
+
+      let progressionCamera;
+
+      if(tempsVideo <= 8){
+        progressionCamera = 0;
+      }else if(tempsVideo >= 85){
+        progressionCamera = 1;
+      }else{
+        progressionCamera = (tempsVideo - 8) / 77;
+      }
 
       const centreX = centreDepart +
-        (centreArrivee - centreDepart) * progression;
+        (centreArrivee - centreDepart) * progressionCamera;
 
-      const sx = centreX - largeurVue / 2;
-      const sy = (sourceH - hauteurVue) / 2;
+      const sx = Math.max(
+        0,
+        Math.min(
+          sourceW - largeurVue,
+          centreX - largeurVue / 2
+        )
+      );
+
+      const sy = Math.max(
+        0,
+        (sourceH - hauteurVue) / 2
+      );
 
       ctx.fillStyle = "#020617";
-      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillRect(
+        0, 0,
+        canvas.width,
+        canvas.height
+      );
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
 
-      // Dessiner l'arbre entier en hauteur, sans déformation.
-      const facteur = canvas.height / hauteurVue;
-
       ctx.drawImage(
         imageArbre,
-        -sx * facteur,
-        -sy * facteur,
-        sourceW * facteur,
-        sourceH * facteur
+        sx, sy,
+        largeurVue, hauteurVue,
+        0, 0,
+        canvas.width, canvas.height
       );
-
     }
     dessiner(0);
     recorder.start(1000);
@@ -12356,21 +12394,52 @@ async function telechargerVideoArbre(){
 
     const url = URL.createObjectURL(video);
 
-    const lien = document.createElement("a");
-    lien.href = url;
     const extension = recorder.mimeType.startsWith("video/mp4")
       ? "mp4"
       : "webm";
 
-    lien.download = "arbre-sunugame-animation." + extension;
+    const nomFichier = "arbre-sunugame-animation." + extension;
+    const estTelephone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
-    document.body.appendChild(lien);
-    lien.click();
-    lien.remove();
+    let partageTermine = false;
+    let partageAnnule = false;
+
+    if(estTelephone && navigator.share && navigator.canShare){
+      try{
+        const fichier = new File([video], nomFichier, {
+          type: recorder.mimeType
+        });
+
+        if(navigator.canShare({files:[fichier]})){
+          await navigator.share({
+            files:[fichier],
+            title:"Arbre du tournoi SunuGame"
+          });
+
+          partageTermine = true;
+        }
+      }catch(e){
+        if(e.name === "AbortError"){
+          partageAnnule = true;
+        }else{
+          console.warn("Partage mobile indisponible :",e);
+        }
+      }
+    }
+
+    if(!partageTermine && !partageAnnule){
+      const lien = document.createElement("a");
+      lien.href = url;
+      lien.download = nomFichier;
+
+      document.body.appendChild(lien);
+      lien.click();
+      lien.remove();
+
+      alert("Téléchargement de la vidéo lancé.");
+    }
 
     setTimeout(()=>URL.revokeObjectURL(url),60000);
-
-    alert("Vidéo de l'arbre téléchargée !");
 
   }catch(erreur){
 
@@ -12601,7 +12670,7 @@ function duelHtml(d){
 
       ${htmlRounds}
 
-      <div class="wc-col" style="left:1480px;top:0;">
+      <div class="wc-col" style="left:2020px;top:0;">
         <div class="wc-title">${tr("champion")}</div>
 
         <div class="wc-match wc-champion" id="wcChampion" style="top:560px;">
@@ -12909,7 +12978,7 @@ async function afficherArbreOrganisateur(){
 
         ${htmlRounds}
 
-        <div class="wc-col" style="left:1480px;top:0;">
+        <div class="wc-col" style="left:2020px;top:0;">
           <div class="wc-title">${tr("champion")}</div>
 
           <div class="wc-match wc-champion" id="wcChampionOrg" style="top:560px;">
