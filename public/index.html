@@ -12141,20 +12141,14 @@ async function telechargerVideoArbre(){
     // Choisir un format réellement pris en charge.
     const estApple = /iPhone|iPad|iPod/i.test(navigator.userAgent);
 
-    const formats = estApple
-      ? [
-          "video/mp4;codecs=avc1.42E01E",
-          "video/mp4",
-          "video/webm;codecs=vp8",
-          "video/webm"
-        ]
-      : [
-          "video/webm;codecs=vp9",
-          "video/webm;codecs=vp8",
-          "video/webm",
-          "video/mp4;codecs=avc1.42E01E",
-          "video/mp4"
-        ];
+    const formats = [
+        "video/mp4;codecs=avc1.42E01E",
+        "video/mp4;codecs=avc1.4D401F",
+        "video/mp4",
+        "video/webm;codecs=vp8",
+        "video/webm;codecs=vp9",
+        "video/webm"
+      ];
 
     const format = formats.find(
       f => MediaRecorder.isTypeSupported(f)
@@ -12170,17 +12164,10 @@ async function telechargerVideoArbre(){
     );
 
     // Format vertical 9:16 pour les videos SunuGame.
-    const resolutions = estMobile
-      ? [
-          [1080,1920],
-          [720,1280]
-        ]
-      : [
-          [4320,7680],
-          [2160,3840],
-          [1080,1920],
-          [720,1280]
-        ];
+    const resolutions = [
+        [1080,1920],
+        [720,1280]
+      ];
 
     let canvas = null;
     let ctx = null;
@@ -12226,23 +12213,10 @@ async function telechargerVideoArbre(){
       throw new Error("Impossible de préparer la vidéo.");
     }
 
-    const duree = 90000;
+    const duree = 30000;
     const fps = 30;
 
     const morceaux = [];
-
-    recorder.ondataavailable = e=>{
-      if(e.data && e.data.size){
-        morceaux.push(e.data);
-      }
-    };
-
-    const finEnregistrement = new Promise((resolve,reject)=>{
-
-      recorder.onstop = resolve;
-      recorder.onerror = e=>reject(e.error || e);
-
-    });
 
     flux = canvas.captureStream(30);
 
@@ -12294,19 +12268,8 @@ async function telechargerVideoArbre(){
         const centreArrivee = 2195 * echelleX;
 
       // 8 secondes sur les 16es, puis glissement doux vers le champion.
-      const tempsVideo = t * 90;
-
-      let progressionCamera;
-
-      if(tempsVideo <= 8){
-        progressionCamera = 0;
-      }else if(tempsVideo >= 85){
-        progressionCamera = 1;
-      }else{
-        progressionCamera = (tempsVideo - 8) / 77;
-      }
-
-      const centreX = centreDepart +
+      const progressionCamera = t * t * (3 - 2 * t);
+        const centreX = centreDepart +
         (centreArrivee - centreDepart) * progressionCamera;
 
       const sx = Math.max(
