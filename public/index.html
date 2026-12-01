@@ -20149,6 +20149,8 @@ function matchCard(match){
           : ""
         }
 
+        ${Number(match.locked) !== 1 ? `<button class="danger owner-only" onclick="annulerScore(${match.id})">❌ Annuler score</button>` : ""}
+
       </div>
     `;
 
